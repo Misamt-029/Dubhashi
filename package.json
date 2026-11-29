@@ -1,0 +1,24 @@
+{
+  "name": "dubhashi",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Dubhashi: a hands-free voice interpreter for doctors and patients who don't share a language.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:single": "vite build --mode single --outDir dist-single",
+    "preview": "vite preview",
+    "voices": "node scripts/make-demo-voice.mjs"
+  },
+  "dependencies": {
+    "qrcode": "1.5.4",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "4.3.4",
+    "vite": "5.4.11",
+    "vite-plugin-singlefile": "2.0.3"
+  }
+}
