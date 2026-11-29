@@ -9,16 +9,16 @@
 
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { kioskScene, deskScene, phoneScene, DEMO_SUMMARY } from '../src/demo.js';
-import { tr, fmt, short } from '../src/i18n.js';
-import { speakable, lineId, VOICE_ROLES, PACE } from '../src/speech-text.js';
+import { kioskScene, deskScene, phoneScene, DEMO_SUMMARY } from './demo.js';
+import { tr, fmt, short } from './i18n.js';
+import { speakable, lineId, VOICE_ROLES, PACE } from './speech-text.js';
 
-const OUT = new URL('../public/audio/', import.meta.url);
+const OUT = new URL('./public/audio/', import.meta.url);
 
 async function loadKey() {
   if (process.env.SARVAM_API_KEY) return process.env.SARVAM_API_KEY;
   try {
-    const env = await readFile(new URL('../.env', import.meta.url), 'utf8');
+    const env = await readFile(new URL('./.env', import.meta.url), 'utf8');
     const m = env.match(/^SARVAM_API_KEY=(.+)$/m);
     return m ? m[1].trim() : '';
   } catch {

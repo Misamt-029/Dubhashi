@@ -9,7 +9,7 @@
     "build": "vite build",
     "build:single": "vite build --mode single --outDir dist-single",
     "preview": "vite preview",
-    "voices": "node scripts/make-demo-voice.mjs"
+    "voices": "node make-demo-voice.mjs"
   },
   "dependencies": {
     "qrcode": "1.5.4",

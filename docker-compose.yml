@@ -1,0 +1,11 @@
+# Start the app with one command:  docker compose up --build
+# Then open http://localhost:3000
+# No keys are needed. To turn on live voice, set SARVAM_API_KEY before starting.
+services:
+  dubhashi:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      - SARVAM_API_KEY=${SARVAM_API_KEY:-}
+    restart: unless-stopped
