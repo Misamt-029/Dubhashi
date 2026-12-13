@@ -77,6 +77,7 @@ const L = {
 function guideFor({ route, view, form, token, msgs, chips, askYN }) {
   if (route === 'kiosk') {
     if (token) return { step: 'Done', title: 'Token printed', tip: 'Now take the patient to the doctor.', next: true };
+    if (view === 'waiting') return { step: 'Start', title: 'A patient walks up', tip: 'They tap the big "Tap and speak" button. Dubhashi greets them in Hindi and asks their name.' };
     if (view !== 'register') return null;
     if (askYN) return { step: 'Step 4 of 4', title: 'Confirm the details', line: L.yes };
     if (!form.name) return { step: 'Step 1 of 4', title: 'Say your name and age', line: L.kName };
@@ -434,6 +435,9 @@ export default function App() {
       try { await startMic(); } catch { setMicOn(false); }
       return;
     }
+    // Kiosk: wait for the next patient to tap the big button. Listening only starts then,
+    // so chatter in a busy OPD hall doesn't trigger it.
+    if (where === 'kiosk') { setView('waiting'); st.current.view = 'waiting'; return; }
     const v = 'register';
     setView(v); st.current.view = v;
     try {
@@ -441,6 +445,21 @@ export default function App() {
       const first = where === 'kiosk' ? 'askName' : 'askLang';
       pushMsg({ who: 'app', key: first, kind: 'info', text: phrase(first), stage: 2 });
       await speak(tr(first, 'hi-IN'), 'hi-IN');
+    } catch (e) {
+      if (e?.message === 'stale') return;
+      setErr(MIC_HELP);
+      setMicOn(false);
+    }
+  };
+
+  // A patient taps "Tap and speak" at the kiosk.
+  const beginKiosk = async () => {
+    if (st.current.view !== 'waiting') return;
+    setView('register'); st.current.view = 'register';
+    try {
+      await startMic();
+      pushMsg({ who: 'app', key: 'askName', kind: 'info', text: phrase('askName'), stage: 2 });
+      setOrb('app'); await speak(tr('askName', 'hi-IN'), 'hi-IN'); setOrb(null);
     } catch (e) {
       if (e?.message === 'stale') return;
       setErr(MIC_HELP);
@@ -785,7 +804,12 @@ export default function App() {
 
   const toDesk = () => { go('desk'); setTimeout(() => startLive('desk'), 0); };
 
-  const nextPatient = () => { carry.current = null; stopAll(); resetAll(); };
+  const nextPatient = () => {
+    carry.current = null;
+    // In live mode the kiosk goes straight back to waiting for the next patient.
+    if (st.current.mode === 'live' && st.current.route === 'kiosk') { startLive('kiosk'); return; }
+    stopAll(); resetAll();
+  };
 
   const playSummary = async () => {
     if (!summary?.voice) return;
@@ -804,14 +828,16 @@ export default function App() {
   }, [orb, mode, paused]);
   const level = mode === 'live' ? micLevel : sim;
 
+  const guideEl = mode === 'live' ? <Guide g={guideFor({ route, view, form, token, msgs, chips, askYN })} onUse={onSayForMe} onDesk={toDesk} /> : null;
   const surface = {
+    guide: route === 'kiosk' ? guideEl : null,
     names: mode === 'live' ? { patient: 'Patient', doctor: 'Doctor' } : DEMO_NAMES,
     view, mode, msgs, docLang, patLang: patLang || 'hi-IN', patDetected: Boolean(patLang), orb, level, chips, banner,
     form, setForm, token, f2f, setF2f, override, setOverride, micOn, busy, toggleMic, summary, liveReady,
     setPatLang: (l) => { setPatLang(l); st.current.patLang = l; },
     turn, tap, endAsk, onCancelEnd: () => setEndAsk(false), onCenter, onReplay,
     isPaused: mode === 'demo' ? paused : view === 'consult' && !micOn,
-    onToDesk: toDesk,
+    onToDesk: toDesk, onBeginKiosk: beginKiosk,
     askYN: mode === 'live' && askYN, onYN: onTyped,
     theme, onTheme: () => setTheme((t) => (t === 'dark' ? 'light' : 'dark')),
     onPrint: printToken, onEnd: endConsult, onNext: nextPatient, onPlay: playSummary, playing: orb === 'patient',
@@ -831,7 +857,7 @@ export default function App() {
       <Aurora who={route === 'home' ? null : orb} />
       {err && <div className="toast" role="alert">{err}</div>}
       {mode === 'live' && (view === 'register' || view === 'consult') && (route === 'kiosk' || route === 'desk') && <TypeBox onSend={onTyped} busy={busy} />}
-      {mode === 'live' && (route === 'kiosk' || route === 'desk') && <Guide g={guideFor({ route, view, form, token, msgs, chips, askYN })} onUse={onSayForMe} onDesk={toDesk} />}
+      {mode === 'live' && route === 'desk' && guideEl}
 
       {route === 'home' && <Home theme={theme} onTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))} liveReady={liveReady} docLang={docLang} setDocLang={setDocLang} go={go} />}
       {route === 'journey' && <Journey s={surface} p={player} />}

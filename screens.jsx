@@ -28,7 +28,7 @@ function Noise({ banner, lang }) {
 }
 
 function edgeFor(s) {
-  if (s.view === 'idle' || s.view === 'end' || s.view === 'summary' || s.view === 'ready') return null;
+  if (s.view === 'idle' || s.view === 'waiting' || s.view === 'end' || s.view === 'summary' || s.view === 'ready') return null;
   if (s.isPaused) return null;
   return s.orb || 'listen';
 }
@@ -303,7 +303,8 @@ export function PhonePage({ s, fromQR, go }) {
 // ================= KIOSK SURFACE =================
 export function KioskSurface({ s }) {
   const { msgs, orb, level, patLang, docLang, form, setForm, token, mode, banner, view } = s;
-  const idle = view === 'idle';
+  const waiting = view === 'waiting';
+  const idle = view === 'idle' || waiting;
   const last = msgs[msgs.length - 1];
   const detected = Boolean(form.lang) || msgs.some((m) => m.who === 'patient' && m.stage === 2);
   const done = Boolean(token);
@@ -332,10 +333,17 @@ export function KioskSurface({ s }) {
 
       {idle ? (
         <div className="k-idle">
-          <div className="k-orb"><OrbFit who={null} k={0.8} max={460} /></div>
+          {waiting ? (
+            <button className="k-start" onClick={s.onBeginKiosk} aria-label="Tap and speak">
+              <span className="k-orb"><OrbFit who={null} k={0.62} max={340} /></span>
+              <span className="k-start-pill"><Mic /> दबाइए और बोलिए <small>Tap and speak</small></span>
+            </button>
+          ) : (
+            <div className="k-orb"><OrbFit who={null} k={0.8} max={460} /></div>
+          )}
           <Greeting />
           <div className="k-just">
-            {['hi', 'od', 'bn', 'as'].map((l) => <p key={l}>{T.justSpeak[l]}</p>)}
+            {['hi', 'od', 'bn', 'as'].map((l) => <p key={l}>{(waiting ? T.tapToTalk : T.justSpeak)[l]}</p>)}
           </div>
         </div>
       ) : (
@@ -375,6 +383,7 @@ export function KioskSurface({ s }) {
           </div>
 
           <div className="k-form">
+            {s.guide}
             {done ? (
               <div className="ticket">
                 <div className="tk-main"><span>OP token</span><b>{token}</b></div>

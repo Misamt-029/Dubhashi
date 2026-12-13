@@ -719,3 +719,19 @@ select option { background: #15141f; color: var(--ink); }
 .themebtn { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 999px; border: 1px solid var(--line2); background: var(--surf); color: var(--ink2); cursor: pointer; }
 .themebtn svg { width: 17px; height: 17px; }
 .staffbar .themebtn { border: 0; background: transparent; }
+
+/* Kiosk: the guide sits in the form column, above the form, with clear spacing */
+.k-form { display: flex; flex-direction: column; gap: 20px; }
+.r-kiosk .guide { position: static; width: auto; box-shadow: none; }
+.r-kiosk .guide-pill { position: static; align-self: flex-start; }
+.r-kiosk .guide { margin-top: 16px; }
+@media (max-width: 1400px) { .typebox { width: min(340px, calc(100vw - 32px)); } }
+
+/* Kiosk waiting screen: one big, obvious place to tap */
+.k-start { display: flex; flex-direction: column; align-items: center; gap: 18px; background: none; border: 0; padding: 0; cursor: pointer; color: inherit; font: inherit; width: 100%; }
+.k-start .k-orb { display: block; width: 100%; height: clamp(120px, 30cqh, 420px); transition: transform 0.3s var(--ease); }
+.k-start:hover .k-orb, .k-start:focus-visible .k-orb { transform: scale(1.04); }
+.k-start-pill { display: inline-flex; align-items: center; gap: 12px; padding: 18px 34px; border-radius: 999px; font-size: clamp(22px, 3.4cqmin, 32px); font-weight: 600; color: #0b0a18; background: linear-gradient(120deg, #8cf6d2, #c9c6ff); box-shadow: 0 0 0 8px rgba(140, 246, 210, 0.12), 0 18px 50px -12px rgba(25, 214, 181, 0.55); animation: kpulse 2.4s ease-in-out infinite; }
+.k-start-pill svg { width: 26px; height: 26px; }
+.k-start-pill small { font-size: 0.55em; font-weight: 500; opacity: 0.7; }
+@keyframes kpulse { 50% { box-shadow: 0 0 0 16px rgba(140, 246, 210, 0.05), 0 18px 50px -12px rgba(25, 214, 181, 0.55); } }
