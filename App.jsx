@@ -114,7 +114,7 @@ function Guide({ g, onUse, onDesk }) {
           {l.ro && <i>“{l.ro}”</i>}
           <span>{l.hi ? l.en : <b>{l.en}</b>}</span>
           {l.note && <em>{l.note}</em>}
-          <button onClick={() => onUse(l.hi || l.en)}>Say it for me</button>
+          <button onClick={() => onUse(l)}>🔊 Say it for me</button>
         </div>
       )}
       {g.next && <button className="guide-go" onClick={onDesk}>Go to the doctor's desk →</button>}
@@ -122,14 +122,6 @@ function Guide({ g, onUse, onDesk }) {
   );
 }
 
-function YesNo({ onSay }) {
-  return (
-    <div className="yesno" role="group" aria-label="Answer yes or no">
-      <button className="yes" onClick={() => onSay('हाँ')}><b>✓</b> हाँ <small>Yes</small></button>
-      <button className="no" onClick={() => onSay('नहीं')}><b>✕</b> नहीं <small>No</small></button>
-    </div>
-  );
-}
 
 export default function App() {
   const [initial] = useState(() => readSummaryFromUrl());
@@ -156,6 +148,7 @@ export default function App() {
   const [askYN, setAskYN] = useState(false); // big Yes / No buttons for the patient
   const carry = useRef(null); // patient from the kiosk, carried to the desk
   const lastHeard = useRef(0);
+  const sess = useRef(0); // bumps on every reset, so old async steps stop instead of leaking into the next screen
   const [theme, setTheme] = useState(() => { try { return localStorage.getItem('dubhashi-theme') || 'dark'; } catch { return 'dark'; } });
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -210,6 +203,7 @@ export default function App() {
   const bump = () => setBeats((b) => ({ ...b, done: b.done + 1 }));
 
   function resetAll() {
+    sess.current += 1;
     stopSpeaking();
     setMsgs([]); setChips([]); setForm(EMPTY_FORM); setToken(null); setBanner(null); setOrb(null);
     setAskYN(false); pending.current = null;
@@ -230,8 +224,10 @@ export default function App() {
   const speak = async (text, lang, run, role = 'app') => {
     if (!text) return;
     if (st.current.mode === 'live') {
+      const s0 = sess.current;
       mic.current?.pause(true);
       await speakLive(text, lang, voiceOf(lang));
+      if (sess.current !== s0) throw new Error('stale');
       mic.current?.pause(false);
       return;
     }
@@ -391,7 +387,7 @@ export default function App() {
     mic.current?.stop();
     mic.current = await createMic({
       onLevel: setMicLevel,
-      onUtterance: (blob) => { queue.current = queue.current.then(() => onUtterance(blob)).catch((e) => setErr(e.message)); },
+      onUtterance: (blob) => { queue.current = queue.current.then(() => onUtterance(blob)).catch((e) => { if (e?.message !== 'stale') setErr("That didn't go through. Please say it again, or type it below."); }); },
       onNoise: (noisy) => {
         if (st.current.view !== 'register' && st.current.view !== 'consult') return;
         setBanner(noisy ? 'noise' : null);
@@ -431,7 +427,8 @@ export default function App() {
       const first = where === 'kiosk' ? 'askName' : 'askLang';
       pushMsg({ who: 'app', key: first, kind: 'info', text: phrase(first), stage: 2 });
       await speak(tr(first, 'hi-IN'), 'hi-IN');
-    } catch {
+    } catch (e) {
+      if (e?.message === 'stale') return;
       setErr(MIC_HELP);
       setMicOn(false);
     }
@@ -447,9 +444,12 @@ export default function App() {
       pushMsg({ who: 'app', key: 'intro', kind: 'info', text: phrase('intro'), stage: 2 });
       setTurn({ from: 'app', to: 'patient', phase: 'speaking' });
       setOrb('app');
-      await speak(tr('intro', l), l);
+      const first = (st.current.form?.name || '').split(' ')[0];
+      const intro = first && l === 'hi-IN' ? tr('intro', l).replace('नमस्ते!', `नमस्ते ${first} जी!`) : tr('intro', l);
+      await speak(intro, l);
       setOrb(null); setTurn(null);
-    } catch {
+    } catch (e) {
+      if (e?.message === 'stale') return;
       setErr(MIC_HELP);
       setMicOn(false);
     }
@@ -510,7 +510,27 @@ export default function App() {
       mic.current?.pause(true);
       setBusy(true);
       try { await heard(t, lc, 1); } finally { setBusy(false); if (micOn) mic.current?.pause(false); }
-    }).catch(() => setErr("That didn't go through. Please try again."));
+    }).catch((e) => { if (e?.message !== 'stale') setErr("That didn't go through. Please try again."); });
+  }
+
+  // "Say it for me" in the guide: the line is spoken aloud in that person's voice
+  // (so everyone in the room hears it), then handled exactly like speech.
+  function onSayForMe(line) {
+    const text = line.hi || line.en;
+    const lang = line.hi ? (st.current.patLang || 'hi-IN') : 'en-IN';
+    const my = sess.current;
+    queue.current = queue.current.then(async () => {
+      mic.current?.pause(true);
+      setBusy(true);
+      try {
+        setOrb(line.who);
+        setTurn({ from: line.who, to: line.who === 'doctor' ? 'patient' : 'doctor', phase: 'speaking' });
+        await speakLive(text, lang, voiceOf(lang), line.who);
+        if (sess.current !== my) return;
+        setOrb(null); setTurn(null);
+        await heard(text, lang, 1);
+      } finally { setBusy(false); if (sess.current === my && st.current.micOn !== false) mic.current?.pause(false); }
+    }).catch((e) => { if (e?.message !== 'stale') setErr("That didn't go through. Please try again."); });
   }
 
   async function heard(rawText, rawLang, prob) {
@@ -623,9 +643,10 @@ export default function App() {
   // Silence after a question: ask once more, gently, then point to the Yes / No buttons.
   const nudge = (type) => {
     const asked = Date.now();
+    const s0 = sess.current;
     setTimeout(async () => {
       const s = st.current;
-      if (s.mode !== 'live' || pending.current?.type !== type || lastHeard.current > asked) return;
+      if (sess.current !== s0 || s.mode !== 'live' || pending.current?.type !== type || lastHeard.current > asked) return;
       const l = s.patLang || 'hi-IN';
       pushMsg({ who: 'app', key: 'tapYesNo', kind: 'info', text: phrase('tapYesNo'), stage: 2 });
       setOrb('app'); await speak(tr('tapYesNo', l), l); setOrb(null);
@@ -730,13 +751,13 @@ export default function App() {
     setToken(n);
     const l = st.current.patLang || 'hi-IN';
     const vars = { n, r: '4' };
+    carry.current = { form: st.current.form, token: n, patLang: l };
     pushMsg({ who: 'app', key: 'tokenReady', kind: 'ok', text: phrase('tokenReady', vars), stage: 2 });
     setOrb('app');
     await speak(fmt(tr('tokenReady', l), vars), l);
     setOrb(null);
     mic.current?.pause(true);
     setMicOn(false);
-    carry.current = { form: st.current.form, token: n, patLang: l };
   };
 
   const toDesk = () => { go('desk'); setTimeout(() => startLive('desk'), 0); };
@@ -768,6 +789,8 @@ export default function App() {
     turn, tap, endAsk, onCancelEnd: () => setEndAsk(false), onCenter, onReplay,
     isPaused: mode === 'demo' ? paused : view === 'consult' && !micOn,
     onToDesk: toDesk,
+    askYN: mode === 'live' && askYN, onYN: onTyped,
+    theme, onTheme: () => setTheme((t) => (t === 'dark' ? 'light' : 'dark')),
     onPrint: printToken, onEnd: endConsult, onNext: nextPatient, onPlay: playSummary, playing: orb === 'patient',
   };
   const player = {
@@ -784,12 +807,10 @@ export default function App() {
     <div className={`shell r-${route}`}>
       <Aurora who={route === 'home' ? null : orb} />
       {err && <div className="toast" role="alert">{err}</div>}
-      {route !== 'phone' && <button className="theme-btn" onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))} aria-label="Switch light or dark mode">{theme === 'dark' ? '☀ Light' : '☾ Dark'}</button>}
       {mode === 'live' && (view === 'register' || view === 'consult') && (route === 'kiosk' || route === 'desk') && <TypeBox onSend={onTyped} busy={busy} />}
-      {mode === 'live' && askYN && (route === 'kiosk' || route === 'desk') && <YesNo onSay={onTyped} />}
-      {mode === 'live' && (route === 'kiosk' || route === 'desk') && <Guide g={guideFor({ route, view, form, token, msgs, chips, askYN })} onUse={onTyped} onDesk={toDesk} />}
+      {mode === 'live' && (route === 'kiosk' || route === 'desk') && <Guide g={guideFor({ route, view, form, token, msgs, chips, askYN })} onUse={onSayForMe} onDesk={toDesk} />}
 
-      {route === 'home' && <Home liveReady={liveReady} docLang={docLang} setDocLang={setDocLang} go={go} />}
+      {route === 'home' && <Home theme={theme} onTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))} liveReady={liveReady} docLang={docLang} setDocLang={setDocLang} go={go} />}
       {route === 'journey' && <Journey s={surface} p={player} />}
       {route === 'kiosk' && <KioskPage s={surface} p={player} onDemo={() => startDemo('kiosk')} onLive={() => startLive('kiosk')} go={go} />}
       {route === 'desk' && <DeskPage s={surface} p={player} onDemo={() => startDemo('desk')} onLive={() => startLive('desk')} go={go} />}

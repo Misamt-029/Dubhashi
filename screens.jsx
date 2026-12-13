@@ -33,14 +33,31 @@ function edgeFor(s) {
   return s.orb || 'listen';
 }
 
+// Big Yes / No for a patient who can't or won't speak. Sits right under the question.
+function YesNo({ onSay }) {
+  return (
+    <div className="yesno" role="group" aria-label="Answer yes or no">
+      <span className="yn-hint">बोलिए, या दबाइए</span>
+      <button className="yes" onClick={() => onSay('हाँ')}><Check /> हाँ <small>Yes</small></button>
+      <button className="no" onClick={() => onSay('नहीं')}>✕ नहीं <small>No</small></button>
+    </div>
+  );
+}
+
+const ThemeBtn = ({ theme, onTheme, cls = '' }) => (
+  <button className={`themebtn ${cls}`} onClick={onTheme} title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} aria-label="Switch light or dark mode">
+    {theme === 'dark' ? <Sun /> : <Moon />}
+  </button>
+);
+
 // ================= HOME =================
-export function Home({ liveReady, docLang, setDocLang, go }) {
+export function Home({ liveReady, docLang, setDocLang, go, theme, onTheme }) {
   const small = typeof window !== 'undefined' && window.innerWidth < 600;
   return (
     <main className="home">
       <nav className="topbar">
         <div className="brand"><span className="mark" /> Dubhashi <em>दुभाषी · ದುಭಾಷಿ</em></div>
-        <span className={`status ${liveReady ? 'live' : ''}`}><i />{liveReady ? 'Live voice ready' : 'Demo mode · no API key needed'}</span>
+        <span className="topright"><span className={`status ${liveReady ? 'live' : ''}`}><i />{liveReady ? 'Live voice ready' : 'Demo mode · no API key needed'}</span><ThemeBtn theme={theme} onTheme={onTheme} /></span>
       </nav>
 
       <section className="hero">
@@ -249,6 +266,7 @@ function StaffBar({ title, s, p, onDemo, onLive, go }) {
           <button className="sb-btn" onClick={s.onNext}>Next patient</button>
         </>
       )}
+      <ThemeBtn theme={s.theme} onTheme={s.onTheme} cls="sb-btn icon" />
     </div>
   );
 }
@@ -349,6 +367,7 @@ export function KioskSurface({ s }) {
                 </>
               )}
             </div>
+            {s.askYN && <YesNo onSay={s.onYN} />}
             <div className="k-meta">
               {detected && <LangTag lang={patLang} detected />}
               <Noise banner={banner} lang={patLang} />
@@ -475,21 +494,6 @@ function Controls({ s }) {
   }
   return (
     <div className="controls" role="toolbar" aria-label="Doctor controls">
-      {s.mode === 'live' && s.view === 'consult' && (
-        <>
-          <div className="seg" role="group" aria-label="Who is speaking">
-            {['auto', 'doctor', 'patient'].map((o) => (
-              <button key={o} aria-pressed={s.override === o} onClick={() => s.setOverride(o)}>
-                {o === 'auto' ? 'Auto' : o === 'doctor' ? 'Doctor' : 'Patient'}
-              </button>
-            ))}
-          </div>
-          <select aria-label="Patient language" value={s.patLang} onChange={(e) => s.setPatLang(e.target.value)}>
-            {PATIENT_LANGS.map((l) => <option key={l} value={l}>{LANGS[l].name}</option>)}
-          </select>
-        </>
-      )}
-      {s.view === 'consult' && <button className="flip" aria-pressed={s.f2f} onClick={() => s.setF2f(!s.f2f)} title="Turn the doctor's half to face across the desk">Face-to-face</button>}
       {s.view === 'consult' && <button className={`end ${s.tap === 'end' ? 'tapping' : ''}`} onClick={s.onEnd}>End visit<TapHint on={s.tap === 'end'} /></button>}
     </div>
   );
@@ -598,6 +602,7 @@ export function DeskSurface({ s }) {
             <Noise banner={banner} lang={patLang} />
           </div>
           {s.isPaused && <div className="pausednote">{tr('paused', patLang)}</div>}
+          {s.askYN && <YesNo onSay={s.onYN} />}
           <Stage msgs={msgs} side="patient" lang={patLang} detected={detected} reverse names={names} onReplay={s.onReplay} />
           <RxStrip chips={chips} side="patient" lang={patLang} />
         </section>

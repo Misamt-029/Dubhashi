@@ -130,13 +130,13 @@ export async function speakDemo(text, lang, voiceLang, role = 'app', { enabled =
 }
 
 // ---------- live voice: Sarvam, male speaker ----------
-export async function speakLive(text, lang, voiceLang) {
+export async function speakLive(text, lang, voiceLang, role = 'app') {
   try {
-    const { audio } = await api('tts', { text: speakable(text), lang, speaker: VOICE_ROLES.app, pace: PACE });
+    const { audio } = await api('tts', { text: speakable(text), lang, speaker: VOICE_ROLES[role] || VOICE_ROLES.app, pace: PACE });
     if (!audio) throw new Error('no audio');
     await playUrl(`data:audio/wav;base64,${audio}`);
   } catch {
-    await speakBrowser(text, voiceLang, { gender: VOICE_GENDER.app, tune: VOICE_TUNE.app });
+    await speakBrowser(text, voiceLang, { gender: VOICE_GENDER[role] || VOICE_GENDER.app, tune: VOICE_TUNE[role] || VOICE_TUNE.app });
   }
 }
 
