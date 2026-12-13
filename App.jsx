@@ -70,11 +70,12 @@ const L = {
   kPhone: { who: 'patient', hi: 'मेरा नंबर नौ आठ सात छह पाँच चार तीन दो एक शून्य है।', ro: 'Mera number 98765 43210 hai.', en: 'My number is 98765 43210. (Or say "nahin" to skip.)' },
   yes: { who: 'patient', hi: 'हाँ, सही है।', ro: 'Haan, sahi hai.', en: 'Yes, that is right.' },
   dAsk: { who: 'doctor', en: 'Hello. What problem are you having?' },
-  dPat: { who: 'patient', hi: 'तीन दिन से पेट में दर्द और बुखार है। मुझे पेनिसिलिन से एलर्जी है।', ro: 'Teen din se pet mein dard aur bukhaar hai. Mujhe penicillin se allergy hai.', en: 'Stomach pain and fever for 3 days. I am allergic to penicillin.' },
+  dPat: { who: 'patient', hi: 'तीन दिन से पेट में दर्द है और रात को बुखार आता है।', ro: 'Teen din se pet mein dard hai aur raat ko bukhaar aata hai.', en: 'Stomach pain for 3 days, fever at night.' },
+  dAll: { who: 'patient', hi: 'हाँ, मुझे पेनिसिलिन से एलर्जी है।', ro: 'Haan, mujhe penicillin se allergy hai.', en: 'Yes, I am allergic to penicillin.' },
   dRx: { who: 'doctor', en: 'Take amoxicillin 500 mg three times a day after food for five days.', note: 'Amoxicillin is a penicillin, so Dubhashi warns the doctor first.' },
   dYes: { who: 'patient', hi: 'हाँ, समझ गई।', ro: 'Haan, samajh gayi.', en: 'Yes, I understood.' },
 };
-function guideFor({ route, view, form, token, msgs, chips, askYN }) {
+function guideFor({ route, view, form, token, msgs, chips, askYN, askAllergy }) {
   if (route === 'kiosk') {
     if (token) return { step: 'Done', title: 'Token printed', tip: 'Now take the patient to the doctor.', next: true };
     if (view === 'waiting') return { step: 'Start', title: 'A patient walks up', tip: 'They tap the big "Tap and speak" button. Dubhashi greets them in Hindi and asks their name.' };
@@ -85,14 +86,15 @@ function guideFor({ route, view, form, token, msgs, chips, askYN }) {
     return { step: 'Step 3 of 4', title: 'Say your mobile number', line: L.kPhone };
   }
   if (route === 'desk') {
-    if (view === 'ready') return { step: 'Start', title: 'Doctor starts the visit', tip: 'Tap the round button in the middle, or say "Dubhashi, start".' };
+    if (view === 'ready') return { step: 'Waiting', title: 'The doctor will start the visit', tip: 'Sit with the doctor. Dubhashi will greet you in Hindi.' };
     if (view !== 'consult') return null;
     const said = (who) => msgs.some((m) => m.who === who && m.stage === 2);
-    if (askYN) return { step: 'Step 4 of 4', title: 'Patient confirms the medicine', line: L.dYes };
-    if (chips.some((c) => c.state === 'ok')) return { step: 'Done', title: 'Medicine confirmed', tip: 'Tap End visit. A QR code and WhatsApp link go to the patient.' };
-    if (!said('doctor')) return { step: 'Step 1 of 4', title: 'Doctor asks', line: L.dAsk };
-    if (!said('patient') || !allergySaid(msgs)) return { step: 'Step 2 of 4', title: 'Patient answers', line: L.dPat };
-    return { step: 'Step 3 of 4', title: 'Doctor prescribes', line: L.dRx };
+    if (askYN) return { step: 'Your turn', title: 'Confirm the medicine', line: L.dYes };
+    if (askAllergy) return { step: 'Your turn', title: 'Answer about allergies', line: L.dAll };
+    if (chips.some((c) => c.state === 'ok')) return { step: 'Done', title: 'Medicine confirmed', tip: 'The doctor taps End visit. The summary goes to your phone.' };
+    const last = [...msgs].reverse().find((m) => m.who === 'doctor' || m.who === 'patient');
+    if (said('doctor') && (!said('patient') || last?.who === 'doctor') && !chips.length) return { step: 'Your turn', title: 'Tell the doctor what is wrong', line: L.dPat };
+    return { step: 'Doctor’s turn', title: 'Listen to the doctor', tip: 'The doctor speaks in Kannada or English. Dubhashi tells you in Hindi.' };
   }
   return null;
 }
@@ -147,6 +149,8 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const docSpoke = useRef(null); // language the doctor last used
   const [askYN, setAskYN] = useState(false); // big Yes / No buttons for the patient
+  const [askAllergy, setAskAllergy] = useState(false);
+  const allergyAsked = useRef(false);
   const carry = useRef(null); // patient from the kiosk, carried to the desk
   const lastHeard = useRef(0);
   const sess = useRef(0); // bumps on every reset, so old async steps stop instead of leaking into the next screen
@@ -207,7 +211,7 @@ export default function App() {
     sess.current += 1;
     stopSpeaking();
     setMsgs([]); setChips([]); setForm(EMPTY_FORM); setToken(null); setBanner(null); setOrb(null);
-    setAskYN(false); pending.current = null;
+    setAskYN(false); setAskAllergy(false); allergyAsked.current = false; pending.current = null;
     setSummary(initial); setPatLang(null); setView('idle'); setNarration(''); setFinished(false); setChapter(null); setScene(0); setTurn(null); setTap(null); setEndAsk(false);
     pending.current = null; rxList.current = []; allergyRef.current = null;
   }
@@ -584,6 +588,18 @@ export default function App() {
       if (s.view !== 'register' && s.view !== 'consult') return;
 
       const p = pending.current;
+      if (p && p.type === 'allergy') {
+        pending.current = null; setAskAllergy(false);
+        const pl0 = s.patLang || 'hi-IN';
+        if (yesNo(text) === 'no' || /^(no|नहीं|नही|कोई नहीं|kuch nahi|कुछ नहीं)/i.test(text)) {
+          pushMsg({ who: 'patient', src: short(pl0), text: { [short(pl0)]: text }, stage: 2 });
+          pushMsg({ who: 'app', key: 'noAllergy', kind: 'info', text: phrase('noAllergy'), stage: 2 });
+        } else {
+          await interpret('patient', text, lc === 'en-IN' ? 'en-IN' : pl0, pl0, true);
+        }
+        await startReadback(p.rx, pl0);
+        return;
+      }
       if (p) {
         const yn = yesNo(text);
         if (yn) { pending.current = null; setAskYN(false); await onAnswer(p, yn, text); return; }
@@ -637,8 +653,21 @@ export default function App() {
     setOrb(null);
     setTurn(null);
 
+    if (/allerg|ಅಲರ್ಜಿ|एलर्जी/i.test(`${en} ${text}`)) allergyAsked.current = true;
     if (who === 'doctor' && s.view === 'consult') {
       const rx = extractPrescription(en);
+      if (rx && !allergyAsked.current && !allergyRef.current) {
+        // The doctor prescribed without asking about allergies: remind the doctor, then ask the patient.
+        allergyAsked.current = true;
+        const inEn = docSpoke.current === 'en-IN';
+        pushMsg({ who: 'app', key: 'allergyRemind', kind: 'warn', text: phrase('allergyRemind'), stage: 2 });
+        setOrb('warn'); await speak(tr('allergyRemind', inEn ? 'en-IN' : s.docLang), inEn ? 'en-IN' : s.docLang); setOrb(null);
+        pending.current = { type: 'allergy', rx };
+        setAskAllergy(true);
+        pushMsg({ who: 'app', key: 'allergyAsk', kind: 'info', text: phrase('allergyAsk'), stage: 2 });
+        setOrb('app'); await speak(tr('allergyAsk', pl), pl); setOrb(null);
+        return;
+      }
       if (rx) await startReadback(rx, pl);
     }
   }
@@ -828,7 +857,7 @@ export default function App() {
   }, [orb, mode, paused]);
   const level = mode === 'live' ? micLevel : sim;
 
-  const guideEl = mode === 'live' ? <Guide g={guideFor({ route, view, form, token, msgs, chips, askYN })} onUse={onSayForMe} onDesk={toDesk} /> : null;
+  const guideEl = mode === 'live' ? <Guide g={guideFor({ route, view, form, token, msgs, chips, askYN, askAllergy })} onUse={onSayForMe} onDesk={toDesk} /> : null;
   const surface = {
     guide: route === 'kiosk' ? guideEl : null,
     names: mode === 'live' ? { patient: 'Patient', doctor: 'Doctor' } : DEMO_NAMES,

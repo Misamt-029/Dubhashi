@@ -110,6 +110,21 @@ export const T = {
     kn: 'ಸರಿ, ಶುರು ಮಾಡೋಣ.',
     en: "Okay, let's begin.",
   },
+  allergyAsk: {
+    hi: 'एक ज़रूरी बात: क्या आपको किसी दवाई से एलर्जी है? हो तो उस दवाई का नाम बताइए, नहीं तो "नहीं" बोलिए।',
+    kn: 'ಔಷಧಿ ಓದುವ ಮೊದಲು ರೋಗಿಗೆ ಅಲರ್ಜಿ ಬಗ್ಗೆ ಕೇಳಲಾಗುತ್ತಿದೆ.',
+    en: 'Asking the patient about allergies before reading the prescription back.',
+  },
+  allergyRemind: {
+    kn: 'ಡಾಕ್ಟರ್, allergy ಬಗ್ಗೆ ಕೇಳಿಲ್ಲ. ನಾನು patient ಅನ್ನು ಕೇಳುತ್ತೇನೆ.',
+    en: 'Doctor, allergies were not asked. I will ask the patient first.',
+    hi: 'डॉक्टर ने एलर्जी के बारे में नहीं पूछा। मैं पूछ रहा हूँ।',
+  },
+  noAllergy: {
+    hi: 'ठीक है, कोई एलर्जी नहीं।',
+    kn: 'ರೋಗಿಗೆ ಯಾವುದೇ allergy ಇಲ್ಲ.',
+    en: 'The patient has no allergies.',
+  },
   askProblem: {
     hi: 'धन्यवाद। अब बताइए, आपको क्या तकलीफ़ है?',
     od: 'ଧନ୍ୟବାଦ। ଏବେ କୁହନ୍ତୁ, ଆପଣଙ୍କର କ’ଣ ଅସୁବିଧା?',
@@ -229,7 +244,7 @@ export const tr = (key, lang) => {
 // Turns a phrase row into a message text object.
 export const phrase = (key, vars) => Object.fromEntries(Object.entries(T[key] || {}).map(([k, v]) => [k, fmt(v, vars)]));
 
-const YES = /^(haan|han|ha|hā|हाँ|हां|हा|जी|ji|yes|yeah|ok|okay|ঠিক|হ্যাঁ|হ্যা|হয়|হয়|হয়|ହଁ|ହଁ|ହ|ಹೌದು|ಹೂಂ|ಸರಿ|theek|thik)(?=$|[\s,.!?।…])/i;
+const YES = /^(haan|han|ha|hā|हाँ|हां|हा|हान|जी|ji|yes|yeah|ok|okay|सही|sahi|ठीक|ठिक|बिल्कुल|bilkul|correct|right|ঠিক|হ্যাঁ|হ্যা|হয়|হয়|হয়|ହଁ|ହଁ|ହ|ಹೌದು|ಹೂಂ|ಸರಿ|theek|thik)(?=$|[\s,.!?।…])/i;
 const NO = /^(nahi|nahin|nai|na|नहीं|नही|ना|no|nope|না|নহয়|নহয়|ନା|ନାହିଁ|ಇಲ್ಲ|illa)(?=$|[\s,.!?।…])/i;
 
 // Reads a short spoken answer as yes, no or neither.
