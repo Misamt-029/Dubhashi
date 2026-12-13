@@ -9,7 +9,29 @@ import { readSummaryFromUrl } from './summary.js';
 import { Aurora } from './ui.jsx';
 import { Home, Journey, KioskPage, DeskPage, PhonePage } from './screens.jsx';
 
-const EMPTY_FORM = { name: '', age: '', lang: '', complaint: '', dept: 'General OPD' };
+const EMPTY_FORM = { name: '', age: '', lang: '', complaint: '', phone: '', phoneAsked: false, phoneTries: 0, phoneDone: false, dept: 'General OPD' };
+
+// Reads a 10-digit mobile number from speech: digits, Devanagari digits or Hindi/English number words.
+const NUMW = { 'शून्य': '0', 'ज़ीरो': '0', 'जीरो': '0', 'zero': '0', 'एक': '1', 'one': '1', 'दो': '2', 'two': '2', 'तीन': '3', 'three': '3', 'चार': '4', 'four': '4', 'पांच': '5', 'पाँच': '5', 'five': '5', 'छह': '6', 'छः': '6', 'छे': '6', 'six': '6', 'सात': '7', 'seven': '7', 'आठ': '8', 'eight': '8', 'नौ': '9', 'नो': '9', 'nine': '9' };
+export function readPhone(...texts) {
+  for (const t of texts) {
+    let d = '';
+    let dbl = false;
+    const norm = (t || '').replace(/[०-९]/g, (c) => String(c.charCodeAt(0) - 0x966)).toLowerCase();
+    for (const w of norm.split(/[\s,.\-–।]+/)) {
+      if (/^(डबल|double)$/.test(w)) { dbl = true; continue; }
+      const v = /^\d+$/.test(w) ? w : NUMW[w];
+      if (!v) continue;
+      d += dbl ? v + v : v; dbl = false;
+    }
+    if (d.length === 12 && d.startsWith('91')) d = d.slice(2);
+    if (d.length === 11 && d.startsWith('0')) d = d.slice(1);
+    if (/^[6-9]\d{9}$/.test(d)) return d;
+  }
+  return null;
+}
+const MIC_HELP = 'The microphone is blocked. Click the lock next to the web address, set Microphone to Allow, and try again. You can also type below.';
+const START_WORDS = /(dubhashi|dubashi|दुभाषी|दुभाषि|ದುಭಾಷಿ|start|begin|शुरू|शुरु|ಶುರು|ಪ್ರಾರಂಭ)/i;
 const ROUTES = ['journey', 'kiosk', 'desk', 'phone'];
 const readRoute = () => {
   const h = location.hash.replace('#', '');
@@ -25,6 +47,88 @@ function conflicts(medicine, allergy) {
   if (m.includes(a)) return true;
   const groups = { penicillin: /cillin|penem|cef/, sulfa: /sulfa|sulpha|cotrimox/, aspirin: /aspirin|ibuprofen|diclofenac|naproxen/ };
   return Object.entries(groups).some(([k, re]) => a.includes(k) && re.test(m));
+}
+
+// Backup for a loud room or a shy speaker: type what you would have said.
+function TypeBox({ onSend, busy }) {
+  const [t, setT] = useState('');
+  const send = (e) => { e.preventDefault(); if (!t.trim()) return; onSend(t); setT(''); };
+  return (
+    <form className="typebox" onSubmit={send}>
+      <input value={t} onChange={(e) => setT(e.target.value)} placeholder="Too noisy? Type instead" aria-label="Type instead of speaking" />
+      <button type="submit" disabled={!t.trim() || busy}>Send</button>
+    </form>
+  );
+}
+
+
+// On-screen guide for whoever is testing: what to say at each step.
+// Each line can be read aloud, or tapped to send it as if spoken.
+const L = {
+  kName: { who: 'patient', hi: 'मेरा नाम सुनीता देवी है, मैं उनतीस साल की हूँ।', ro: 'Mera naam Sunita Devi hai, main untees saal ki hoon.', en: 'My name is Sunita Devi, I am 29.' },
+  kProb: { who: 'patient', hi: 'तीन दिन से पेट में दर्द है और रात को बुखार आता है।', ro: 'Teen din se pet mein dard hai aur raat ko bukhaar aata hai.', en: 'Stomach pain for 3 days, fever at night.' },
+  kPhone: { who: 'patient', hi: 'मेरा नंबर नौ आठ सात छह पाँच चार तीन दो एक शून्य है।', ro: 'Mera number 98765 43210 hai.', en: 'My number is 98765 43210. (Or say "nahin" to skip.)' },
+  yes: { who: 'patient', hi: 'हाँ, सही है।', ro: 'Haan, sahi hai.', en: 'Yes, that is right.' },
+  dAsk: { who: 'doctor', en: 'Hello. What problem are you having?' },
+  dPat: { who: 'patient', hi: 'तीन दिन से पेट में दर्द और बुखार है। मुझे पेनिसिलिन से एलर्जी है।', ro: 'Teen din se pet mein dard aur bukhaar hai. Mujhe penicillin se allergy hai.', en: 'Stomach pain and fever for 3 days. I am allergic to penicillin.' },
+  dRx: { who: 'doctor', en: 'Take amoxicillin 500 mg three times a day after food for five days.', note: 'Amoxicillin is a penicillin, so Dubhashi warns the doctor first.' },
+  dYes: { who: 'patient', hi: 'हाँ, समझ गई।', ro: 'Haan, samajh gayi.', en: 'Yes, I understood.' },
+};
+function guideFor({ route, view, form, token, msgs, chips, askYN }) {
+  if (route === 'kiosk') {
+    if (token) return { step: 'Done', title: 'Token printed', tip: 'Now take the patient to the doctor.', next: true };
+    if (view !== 'register') return null;
+    if (askYN) return { step: 'Step 4 of 4', title: 'Confirm the details', line: L.yes };
+    if (!form.name) return { step: 'Step 1 of 4', title: 'Say your name and age', line: L.kName };
+    if (!form.complaint) return { step: 'Step 2 of 4', title: 'Say what is wrong', line: L.kProb };
+    return { step: 'Step 3 of 4', title: 'Say your mobile number', line: L.kPhone };
+  }
+  if (route === 'desk') {
+    if (view === 'ready') return { step: 'Start', title: 'Doctor starts the visit', tip: 'Tap the round button in the middle, or say "Dubhashi, start".' };
+    if (view !== 'consult') return null;
+    const said = (who) => msgs.some((m) => m.who === who && m.stage === 2);
+    if (askYN) return { step: 'Step 4 of 4', title: 'Patient confirms the medicine', line: L.dYes };
+    if (chips.some((c) => c.state === 'ok')) return { step: 'Done', title: 'Medicine confirmed', tip: 'Tap End visit. A QR code and WhatsApp link go to the patient.' };
+    if (!said('doctor')) return { step: 'Step 1 of 4', title: 'Doctor asks', line: L.dAsk };
+    if (!said('patient') || !allergySaid(msgs)) return { step: 'Step 2 of 4', title: 'Patient answers', line: L.dPat };
+    return { step: 'Step 3 of 4', title: 'Doctor prescribes', line: L.dRx };
+  }
+  return null;
+}
+const allergySaid = (msgs) => msgs.some((m) => m.who === 'patient' && /allerg/i.test(m.text?.en || ''));
+
+function Guide({ g, onUse, onDesk }) {
+  const [open, setOpen] = useState(true);
+  if (!g) return null;
+  if (!open) return <button className="guide-pill" onClick={() => setOpen(true)}>Show guide</button>;
+  const l = g.line;
+  return (
+    <aside className="guide" aria-live="polite">
+      <header><span>{g.step}</span><button onClick={() => setOpen(false)} aria-label="Hide guide">Hide</button></header>
+      <h4>{g.title}</h4>
+      {g.tip && <p className="guide-tip">{g.tip}</p>}
+      {l && (
+        <div className={`guide-line ${l.who}`}>
+          <small>{l.who === 'doctor' ? 'Doctor says (English or Kannada)' : 'Patient says (Hindi)'}</small>
+          {l.hi && <b lang="hi">{l.hi}</b>}
+          {l.ro && <i>“{l.ro}”</i>}
+          <span>{l.hi ? l.en : <b>{l.en}</b>}</span>
+          {l.note && <em>{l.note}</em>}
+          <button onClick={() => onUse(l.hi || l.en)}>Say it for me</button>
+        </div>
+      )}
+      {g.next && <button className="guide-go" onClick={onDesk}>Go to the doctor's desk →</button>}
+    </aside>
+  );
+}
+
+function YesNo({ onSay }) {
+  return (
+    <div className="yesno" role="group" aria-label="Answer yes or no">
+      <button className="yes" onClick={() => onSay('हाँ')}><b>✓</b> हाँ <small>Yes</small></button>
+      <button className="no" onClick={() => onSay('नहीं')}><b>✕</b> नहीं <small>No</small></button>
+    </div>
+  );
 }
 
 export default function App() {
@@ -48,6 +152,15 @@ export default function App() {
   const [override, setOverride] = useState('auto');
   const [micOn, setMicOn] = useState(false);
   const [busy, setBusy] = useState(false);
+  const docSpoke = useRef(null); // language the doctor last used
+  const [askYN, setAskYN] = useState(false); // big Yes / No buttons for the patient
+  const carry = useRef(null); // patient from the kiosk, carried to the desk
+  const lastHeard = useRef(0);
+  const [theme, setTheme] = useState(() => { try { return localStorage.getItem('dubhashi-theme') || 'dark'; } catch { return 'dark'; } });
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem('dubhashi-theme', theme); } catch {}
+  }, [theme]);
   const [err, setErr] = useState(null);
   // demo player
   const [demoOn, setDemoOn] = useState(false);
@@ -99,6 +212,7 @@ export default function App() {
   function resetAll() {
     stopSpeaking();
     setMsgs([]); setChips([]); setForm(EMPTY_FORM); setToken(null); setBanner(null); setOrb(null);
+    setAskYN(false); pending.current = null;
     setSummary(initial); setPatLang(null); setView('idle'); setNarration(''); setFinished(false); setChapter(null); setScene(0); setTurn(null); setTap(null); setEndAsk(false);
     pending.current = null; rxList.current = []; allergyRef.current = null;
   }
@@ -279,6 +393,7 @@ export default function App() {
       onLevel: setMicLevel,
       onUtterance: (blob) => { queue.current = queue.current.then(() => onUtterance(blob)).catch((e) => setErr(e.message)); },
       onNoise: (noisy) => {
+        if (st.current.view !== 'register' && st.current.view !== 'consult') return;
         setBanner(noisy ? 'noise' : null);
         setOrb(noisy ? 'warn' : null);
         if (noisy && Date.now() - lastNoise.current > 9000) {
@@ -297,7 +412,18 @@ export default function App() {
     resetAll();
     setMode('live'); st.current.mode = 'live';
     // The doctor's desk waits for the doctor to tap the button in the middle.
-    if (where === 'desk') { setView('ready'); st.current.view = 'ready'; return; }
+    if (where === 'desk') {
+      const c = carry.current;
+      if (c) {
+        setForm(c.form); st.current.form = c.form;
+        setToken(c.token); st.current.token = c.token;
+        setPatLang(c.patLang); st.current.patLang = c.patLang;
+      }
+      setView('ready'); st.current.view = 'ready';
+      // Listen for "Dubhashi, start" as well as the tap. If the mic is blocked, the tap still works.
+      try { await startMic(); } catch { setMicOn(false); }
+      return;
+    }
     const v = 'register';
     setView(v); st.current.view = v;
     try {
@@ -306,13 +432,14 @@ export default function App() {
       pushMsg({ who: 'app', key: first, kind: 'info', text: phrase(first), stage: 2 });
       await speak(tr(first, 'hi-IN'), 'hi-IN');
     } catch {
-      setErr('Microphone is not available. Allow mic access, or use the demo.');
+      setErr(MIC_HELP);
       setMicOn(false);
     }
   };
 
   // Doctor taps the middle button: starts the session, then pauses and resumes it.
   const beginDesk = async () => {
+    if (st.current.view !== 'ready') return;
     setView('consult'); st.current.view = 'consult';
     try {
       await startMic();
@@ -323,7 +450,7 @@ export default function App() {
       await speak(tr('intro', l), l);
       setOrb(null); setTurn(null);
     } catch {
-      setErr('Microphone is not available. Allow mic access, or use the demo.');
+      setErr(MIC_HELP);
       setMicOn(false);
     }
   };
@@ -356,15 +483,54 @@ export default function App() {
     setBusy(true);
     try {
       const audio = await blobToBase64(blob);
-      const r = await api('stt', { audio, mime: blob.type });
-      const text = r.transcript;
+      let r;
+      try {
+        r = await api('stt', { audio, mime: blob.type });
+      } catch {
+        setErr("Couldn't catch that. Please say it again, or type it below.");
+        return;
+      }
+      await heard(r.transcript, r.language_code, r.language_probability);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Typed input goes through the same path as speech. The script tells
+  // us the language: Devanagari is the patient, Kannada script or English is the doctor.
+  async function onTyped(text) {
+    const t = (text || '').trim();
+    if (!t) return;
+    const lc = /[\u0C80-\u0CFF]/.test(t) ? 'kn-IN'
+      : /[\u0900-\u097F]/.test(t) ? (st.current.patLang || 'hi-IN')
+      : /[\u0B00-\u0B7F]/.test(t) ? 'od-IN'
+      : /[\u0980-\u09FF]/.test(t) ? (st.current.patLang === 'as-IN' ? 'as-IN' : 'bn-IN')
+      : 'en-IN';
+    queue.current = queue.current.then(async () => {
+      mic.current?.pause(true);
+      setBusy(true);
+      try { await heard(t, lc, 1); } finally { setBusy(false); if (micOn) mic.current?.pause(false); }
+    }).catch(() => setErr("That didn't go through. Please try again."));
+  }
+
+  async function heard(rawText, rawLang, prob) {
+    const s = st.current;
+    {
+      const text = (rawText || '').trim();
       if (!text) return;
-      const lc = TREAT_AS[r.language_code] || r.language_code;
+      const lc = TREAT_AS[rawLang] || rawLang;
+      const r = { language_probability: prob };
+      lastHeard.current = Date.now();
+      if (s.view === 'ready') {
+        if (START_WORDS.test(text)) { await speak(tr('startHeard', s.docLang), s.docLang); await beginDesk(); }
+        return;
+      }
+      if (s.view !== 'register' && s.view !== 'consult') return;
 
       const p = pending.current;
       if (p) {
         const yn = yesNo(text);
-        if (yn) { pending.current = null; await onAnswer(p, yn, text); return; }
+        if (yn) { pending.current = null; setAskYN(false); await onAnswer(p, yn, text); return; }
       }
 
       const isDoc = s.view !== 'register' && (s.override === 'doctor' || (s.override === 'auto' && (lc === s.docLang || lc === 'en-IN' || lc === 'kn-IN')));
@@ -376,7 +542,7 @@ export default function App() {
         if (s.view === 'consult') pushMsg({ who: 'app', key: 'greet', kind: 'info', text: phrase('greet'), stage: 2 });
       }
       pl = pl || 'hi-IN';
-      const src = who === 'doctor' ? (lc === 'en-IN' ? 'en-IN' : s.docLang) : pl;
+      const src = lc === 'en-IN' ? 'en-IN' : who === 'doctor' ? s.docLang : pl;
 
       if (r.language_probability != null && r.language_probability < 0.5) {
         pending.current = { type: 'heard', who, text, src, pl };
@@ -386,8 +552,6 @@ export default function App() {
         return;
       }
       await interpret(who, text, src, pl, true);
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -395,6 +559,7 @@ export default function App() {
     const s = st.current;
     const target = who === 'doctor' ? pl : s.docLang;
     const other = who === 'doctor' ? 'patient' : 'doctor';
+    if (who === 'doctor') docSpoke.current = src;
     const id = pushMsg({ who, src: short(src), text: { [short(src)]: text }, stage: 1 });
     setOrb(who);
     setTurn({ from: who, to: other, phase: 'translating' });
@@ -404,7 +569,7 @@ export default function App() {
     if (who === 'patient') {
       const al = extractAllergy(en);
       if (al) { allergyRef.current = al; addChips([{ k: 'allergy', en: `Allergy: ${al}`, p: `${tr('allergy', pl)}: ${al}`, warn: true }]); }
-      if (s.view === 'register') { setOrb(null); await kioskNext(en, pl); return; }
+      if (s.view === 'register') { setOrb(null); await kioskNext(en, pl, text); return; }
     }
     if (withVoice) { setOrb('app'); setTurn({ from: who, to: other, phase: 'relaying' }); await speak(out, target); }
     setOrb(null);
@@ -418,7 +583,7 @@ export default function App() {
 
   // Self-service kiosk: name and age, then the problem, then read it all
   // back. The token prints when the patient says yes.
-  async function kioskNext(en, pl) {
+  async function kioskNext(en, pl, raw) {
     const f = extractRegistration(en);
     const cur = st.current.form;
     const next = { ...cur };
@@ -426,6 +591,14 @@ export default function App() {
     if (!cur.age && f.age) next.age = f.age;
     if (!next.lang) next.lang = LANGS[pl].name;
     if (!(f.name || f.age) && cur.name && !cur.complaint) next.complaint = en;
+    // Mobile number: asked after the problem. Two tries, then the visit carries on without it.
+    if (cur.phoneAsked && !cur.phone && !cur.phoneDone) {
+      const ph = readPhone(raw, en);
+      if (ph) next.phone = ph;
+      else if (yesNo(raw) === 'no' || /no phone|don't have|नहीं है/i.test(`${raw} ${en}`)) next.phoneDone = true;
+      else next.phoneTries = (cur.phoneTries || 0) + 1;
+      if (!ph && next.phoneTries >= 2) next.phoneDone = true;
+    }
     setForm(next);
     st.current.form = next;
     const ask = async (key) => {
@@ -434,12 +607,30 @@ export default function App() {
     };
     if (!next.name) return ask('askName');
     if (!next.complaint) return ask('askProblem');
-    const english = `${next.name}${next.age ? `, ${next.age} years` : ''}. ${next.complaint}`;
+    if (!next.phone && !next.phoneDone) {
+      if (!cur.phoneAsked) { next.phoneAsked = true; setForm(next); st.current.form = next; return ask('askPhone'); }
+      return ask('phoneAgain');
+    }
+    const english = `${next.name}${next.age ? `, ${next.age} years` : ''}. ${next.complaint}${next.phone ? ` Mobile ${next.phone.replace(/(\d{5})(\d{5})/, '$1 $2')}.` : ''}`;
     const line = `${await tl(english, 'en-IN', pl)} ${tr('confirmQ', pl)}`;
     pushMsg({ who: 'app', key: 'readback', kind: 'readback', text: { [short(pl)]: line, en: `Reading back: ${english}`, kn: 'ವಿವರಗಳನ್ನು ರೋಗಿಗೆ ಓದಿ ಹೇಳಲಾಗುತ್ತಿದೆ.' }, stage: 2 });
     pending.current = { type: 'register' };
+    setAskYN(true);
     setOrb('app'); await speak(line, pl); setOrb(null);
+    nudge('register');
   }
+
+  // Silence after a question: ask once more, gently, then point to the Yes / No buttons.
+  const nudge = (type) => {
+    const asked = Date.now();
+    setTimeout(async () => {
+      const s = st.current;
+      if (s.mode !== 'live' || pending.current?.type !== type || lastHeard.current > asked) return;
+      const l = s.patLang || 'hi-IN';
+      pushMsg({ who: 'app', key: 'tapYesNo', kind: 'info', text: phrase('tapYesNo'), stage: 2 });
+      setOrb('app'); await speak(tr('tapYesNo', l), l); setOrb(null);
+    }, 12000);
+  };
 
   const addChips = (list) => setChips((cs) => {
     const keep = cs.filter((c) => !list.some((n) => n.k === c.k));
@@ -453,7 +644,9 @@ export default function App() {
       const kn = `ಎಚ್ಚರಿಕೆ: ರೋಗಿ ತಮಗೆ ${al} ಅಲರ್ಜಿ ಇದೆ ಎಂದು ಹೇಳಿದ್ದಾರೆ.`;
       pushMsg({ who: 'app', key: 'allergyCheck', kind: 'alert', text: { kn, en: `Check: the patient said they are allergic to ${al}. You prescribed ${rx.medicine}.` }, stage: 2 });
       setTurn({ from: 'app', to: 'doctor', phase: 'speaking' });
-      setOrb('warn'); await speak(kn, st.current.docLang); setOrb(null); setTurn(null);
+      const enAlert = `Please check. The patient said they are allergic to ${al}, and you prescribed ${rx.medicine}.`;
+      const inEnglish = docSpoke.current === 'en-IN';
+      setOrb('warn'); await speak(inEnglish ? enAlert : kn, inEnglish ? 'en-IN' : st.current.docLang); setOrb(null); setTurn(null);
     }
     const list = [{ k: 'med', en: rx.medicine, p: rx.medicine }];
     if (rx.perDay) list.push({ k: 'freq', en: `${rx.perDay} times a day`, p: `${rx.perDay}×` });
@@ -465,9 +658,11 @@ export default function App() {
     pushMsg({ who: 'app', key: 'readback', kind: 'readback', text: { [short(pl)]: line, en: `Reading back: ${readbackEnglish(rx)}`, kn: 'ರೋಗಿಗೆ ಔಷಧಿ ವಿವರ ಓದಿ ಹೇಳಲಾಗುತ್ತಿದೆ.' }, stage: 2 });
     setChipState(list.map((c) => c.k), 'lit');
     pending.current = { type: 'readback', rx, line, keys: list.map((c) => c.k) };
+    setAskYN(true);
     setOrb('app');
     await speak(line, pl);
     setOrb(null);
+    nudge('readback');
   }
 
   async function onAnswer(p, yn, text) {
@@ -523,7 +718,9 @@ export default function App() {
       followUp: fu,
       allergy: allergyRef.current,
       voice: rxList.current.map((r) => r.voice).join(' '),
+      phone: s.form.phone || null,
     });
+    carry.current = null;
     mic.current?.stop(); mic.current = null; setMicOn(false);
     setView('end');
   };
@@ -539,9 +736,12 @@ export default function App() {
     setOrb(null);
     mic.current?.pause(true);
     setMicOn(false);
+    carry.current = { form: st.current.form, token: n, patLang: l };
   };
 
-  const nextPatient = () => { stopAll(); resetAll(); };
+  const toDesk = () => { go('desk'); setTimeout(() => startLive('desk'), 0); };
+
+  const nextPatient = () => { carry.current = null; stopAll(); resetAll(); };
 
   const playSummary = async () => {
     if (!summary?.voice) return;
@@ -567,6 +767,7 @@ export default function App() {
     setPatLang: (l) => { setPatLang(l); st.current.patLang = l; },
     turn, tap, endAsk, onCancelEnd: () => setEndAsk(false), onCenter, onReplay,
     isPaused: mode === 'demo' ? paused : view === 'consult' && !micOn,
+    onToDesk: toDesk,
     onPrint: printToken, onEnd: endConsult, onNext: nextPatient, onPlay: playSummary, playing: orb === 'patient',
   };
   const player = {
@@ -583,6 +784,10 @@ export default function App() {
     <div className={`shell r-${route}`}>
       <Aurora who={route === 'home' ? null : orb} />
       {err && <div className="toast" role="alert">{err}</div>}
+      {route !== 'phone' && <button className="theme-btn" onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))} aria-label="Switch light or dark mode">{theme === 'dark' ? '☀ Light' : '☾ Dark'}</button>}
+      {mode === 'live' && (view === 'register' || view === 'consult') && (route === 'kiosk' || route === 'desk') && <TypeBox onSend={onTyped} busy={busy} />}
+      {mode === 'live' && askYN && (route === 'kiosk' || route === 'desk') && <YesNo onSay={onTyped} />}
+      {mode === 'live' && (route === 'kiosk' || route === 'desk') && <Guide g={guideFor({ route, view, form, token, msgs, chips, askYN })} onUse={onTyped} onDesk={toDesk} />}
 
       {route === 'home' && <Home liveReady={liveReady} docLang={docLang} setDocLang={setDocLang} go={go} />}
       {route === 'journey' && <Journey s={surface} p={player} />}

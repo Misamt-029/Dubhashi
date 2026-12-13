@@ -85,6 +85,31 @@ export const T = {
     kn: 'ರೋಗಿಗೆ ಹೆಸರು ಮತ್ತು ವಯಸ್ಸು ಹೇಳಲು ಕೇಳಲಾಗುತ್ತಿದೆ.',
     en: 'Asking the patient for their name and age.',
   },
+  askPhone: {
+    hi: 'अपना मोबाइल नंबर बताइए। दवाइयों की जानकारी उसी पर भेजेंगे। फ़ोन नहीं है तो "नहीं" बोलिए।',
+    kn: 'ರೋಗಿಯ ಮೊಬೈಲ್ ಸಂಖ್ಯೆ ಕೇಳಲಾಗುತ್ತಿದೆ.',
+    en: 'Asking for a mobile number, so the medicine summary can be sent to her phone.',
+  },
+  phoneAgain: {
+    hi: 'नंबर पूरा नहीं सुनाई दिया। धीरे-धीरे दस अंक बोलिए।',
+    kn: 'ಸಂಖ್ಯೆ ಪೂರ್ತಿ ಕೇಳಿಸಲಿಲ್ಲ. ಮತ್ತೆ ಕೇಳಲಾಗುತ್ತಿದೆ.',
+    en: "Didn't get all 10 digits. Asking again.",
+  },
+  stillThere: {
+    hi: 'मैं सुन रहा हूँ। आराम से, अपनी भाषा में बोलिए।',
+    kn: 'ಉತ್ತರ ಬಂದಿಲ್ಲ. ಮತ್ತೆ ಕೇಳಲಾಗುತ್ತಿದೆ.',
+    en: 'No reply yet. Asking again gently.',
+  },
+  tapYesNo: {
+    hi: 'बोल नहीं पा रहे? स्क्रीन पर हाँ या नहीं दबाइए।',
+    kn: 'ರೋಗಿಗೆ ಹೌದು / ಇಲ್ಲ ಬಟನ್ ತೋರಿಸಲಾಗಿದೆ.',
+    en: 'Showing big Yes / No buttons on screen.',
+  },
+  startHeard: {
+    hi: 'ठीक है, शुरू करते हैं।',
+    kn: 'ಸರಿ, ಶುರು ಮಾಡೋಣ.',
+    en: "Okay, let's begin.",
+  },
   askProblem: {
     hi: 'धन्यवाद। अब बताइए, आपको क्या तकलीफ़ है?',
     od: 'ଧନ୍ୟବାଦ। ଏବେ କୁହନ୍ତୁ, ଆପଣଙ୍କର କ’ଣ ଅସୁବିଧା?',

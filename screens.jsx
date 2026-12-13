@@ -49,9 +49,10 @@ export function Home({ liveReady, docLang, setDocLang, go }) {
         <h1>Speak your language.<br /><span className="grad">Be understood.</span></h1>
         <p className="lede">A hands-free voice interpreter for hospitals in Karnataka, where many patients are migrant workers who don't speak Kannada.</p>
         <div className="cta">
-          <button className="btn primary" onClick={() => go('journey')}><Play /> Watch a patient's journey</button>
+          <button className="btn primary" onClick={() => go('journey')}><Play /> Watch Sunita's story</button>
+          <button className="btn glass" onClick={() => go('kiosk')}><Mic /> Try it live</button>
         </div>
-        <p className="hint">2 minutes · sound on</p>
+        <p className="hint">Story: 2 minutes, sound on · Live: start at the kiosk, an on-screen guide tells you what to say{liveReady ? '' : ' (live voice is off right now, the story still works)'}</p>
       </section>
 
       <section className="screens" aria-labelledby="screens-h">
@@ -296,7 +297,7 @@ export function KioskSurface({ s }) {
       {multi ? (
         <textarea rows={2} value={form[k]} onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.value }))} readOnly={mode === 'demo'} />
       ) : (
-        <input value={form[k]} onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.value }))} readOnly={mode === 'demo'} />
+        <input value={form[k]} inputMode={k === 'phone' ? 'numeric' : undefined} placeholder={k === 'phone' && mode === 'live' ? 'Said aloud, or typed by staff' : undefined} onChange={(e) => setForm((f) => ({ ...f, [k]: k === 'phone' ? e.target.value.replace(/\D/g, '').slice(0, 10) : e.target.value }))} readOnly={mode === 'demo'} />
       )}
       <span className="fstate">{form[k] ? <Check /> : <Mic />}</span>
     </label>
@@ -364,7 +365,7 @@ export function KioskSurface({ s }) {
                   <span className="printed"><Check /> Printed</span>
                 </div>
                 <div className="barcode" />
-                {mode === 'live' && <button className="btn primary tk-btn" onClick={s.onNext}>Next patient</button>}
+                {mode === 'live' && <div className="tk-actions"><button className="btn primary tk-btn" onClick={s.onToDesk}>Go to the doctor →</button><button className="btn glass tk-btn" onClick={s.onNext}>Next patient</button></div>}
               </div>
             ) : (
               <div className="regform">
@@ -377,6 +378,7 @@ export function KioskSurface({ s }) {
                   {row('age', 'Age', 'ವಯಸ್ಸು')}
                   {row('lang', 'Language', 'ಭಾಷೆ')}
                   {row('complaint', 'Complaint', 'ಸಮಸ್ಯೆ', true)}
+                  {(mode === 'live' || form.phone) && row('phone', 'Mobile', 'ಮೊಬೈಲ್')}
                 </div>
                 <p className="k-note"><Check /> The token prints when the patient says the details are right.</p>
               </div>
@@ -510,7 +512,7 @@ function TurnLine({ s }) {
   const nm = (w) => (w === 'app' ? 'Dubhashi' : names[w]);
   let text = 'Listening to both of you';
   let cls = 'idle';
-  if (view === 'ready') { text = 'Tap to start the conversation'; cls = 'ready'; }
+  if (view === 'ready') { text = 'Tap, or say "Dubhashi, start"'; cls = 'ready'; }
   else if (isPaused) { text = 'Paused. Not listening'; cls = 'paused'; }
   else if (orb === 'warn') { text = 'Too noisy to hear clearly'; cls = 'warn'; }
   else if (turn) {
@@ -601,7 +603,7 @@ export function DeskSurface({ s }) {
         </section>
         {ready && (
           <div className="ready-hint">
-            <b>Doctor: tap the button in the middle to start.</b>
+            <b>Doctor: tap the middle button, or say "Dubhashi, start".</b>
             <span>Dubhashi will introduce itself to {names.patient === 'Patient' ? 'the patient' : names.patient} and then listen to both of you.</span>
           </div>
         )}
@@ -620,7 +622,8 @@ function DeskEnd({ s }) {
       .catch(() => setQr(''));
   }, [url]);
   const l = summary.lang;
-  const wa = `https://wa.me/?text=${encodeURIComponent(`${tr('yourMeds', l)}: ${url}`)}`;
+  const ph = summary.phone;
+  const wa = `https://wa.me/${ph ? `91${ph}` : ''}?text=${encodeURIComponent(`${tr('yourMeds', l)}: ${url}`)}`;
   return (
     <div className="d-end">
       <div className="qrframe">
@@ -633,12 +636,13 @@ function DeskEnd({ s }) {
         <ul className="end-facts">
           {summary.name && <li><span>Patient</span><b>{summary.name}</b></li>}
           {summary.token && <li><span>Token</span><b>{summary.token}</b></li>}
+          {ph && <li><span>Mobile</span><b>{ph.slice(0, 5)} {ph.slice(5)}</b></li>}
           <li><span>Medicines</span><b>{summary.meds.length}</b></li>
           <li><span>Language</span><b>{LANGS[l]?.native}</b></li>
         </ul>
         <div className="cta left">
           <a className="btn glass" href={url} target="_blank" rel="noreferrer"><Ext /> Patient view</a>
-          <a className="btn glass" href={wa} target="_blank" rel="noreferrer">Send on WhatsApp</a>
+          <a className={`btn ${ph ? 'primary' : 'glass'}`} href={wa} target="_blank" rel="noreferrer">{ph ? `Send to ${ph.slice(0, 5)} ${ph.slice(5)} on WhatsApp` : 'Send on WhatsApp'}</a>
           {s.mode === 'live' && <button className="btn primary" onClick={s.onNext}>Next patient</button>}
         </div>
       </div>
