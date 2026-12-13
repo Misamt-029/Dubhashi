@@ -228,7 +228,7 @@ export async function createMic({ onLevel, onUtterance, onNoise }) {
       const dur = performance.now() - startedAt;
       const blob = new Blob(chunks, { type: rec?.mimeType || mime || 'audio/webm' });
       rec = null;
-      if (dur > 450 && !paused) onUtterance(blob, dur);
+      if (dur > 650 && !paused) onUtterance(blob, dur);
     };
     startedAt = performance.now();
     rec.start();

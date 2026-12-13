@@ -153,6 +153,7 @@ export default function App() {
   const allergyAsked = useRef(false);
   const carry = useRef(null); // patient from the kiosk, carried to the desk
   const lastHeard = useRef(0);
+  const inFlight = useRef(false); // one utterance at a time; chatter during processing is dropped
   const sess = useRef(0); // bumps on every reset, so old async steps stop instead of leaking into the next screen
   const [theme, setTheme] = useState(() => { try { return localStorage.getItem('dubhashi-theme') || 'dark'; } catch { return 'dark'; } });
   useEffect(() => {
@@ -211,6 +212,7 @@ export default function App() {
     sess.current += 1;
     stopSpeaking();
     setMsgs([]); setChips([]); setForm(EMPTY_FORM); setToken(null); setBanner(null); setOrb(null);
+    inFlight.current = false;
     setAskYN(false); setAskAllergy(false); allergyAsked.current = false; pending.current = null;
     setSummary(initial); setPatLang(null); setView('idle'); setNarration(''); setFinished(false); setChapter(null); setScene(0); setTurn(null); setTap(null); setEndAsk(false);
     pending.current = null; rxList.current = []; allergyRef.current = null;
@@ -233,6 +235,7 @@ export default function App() {
       mic.current?.pause(true);
       await speakLive(text, lang, voiceOf(lang));
       if (sess.current !== s0) throw new Error('stale');
+      await new Promise((r) => setTimeout(r, 350));
       mic.current?.pause(false);
       return;
     }
@@ -392,7 +395,7 @@ export default function App() {
     mic.current?.stop();
     mic.current = await createMic({
       onLevel: setMicLevel,
-      onUtterance: (blob) => { queue.current = queue.current.then(() => onUtterance(blob)).catch((e) => { if (e?.message !== 'stale') setErr("That didn't go through. Please say it again, or type it below."); }); },
+      onUtterance: (blob) => { if (inFlight.current) return; inFlight.current = true; queue.current = queue.current.then(() => onUtterance(blob)).finally(() => { inFlight.current = false; }).catch((e) => { if (e?.message !== 'stale') setErr("That didn't go through. Please say it again, or type it below."); }); },
       onNoise: (noisy) => {
         if (st.current.view !== 'register' && st.current.view !== 'consult') return;
         setBanner(noisy ? 'noise' : null);
@@ -577,7 +580,8 @@ export default function App() {
     const s = st.current;
     {
       const text = (rawText || '').trim();
-      if (!text) return;
+      if (!text || text.replace(/[\s.,!?।…-]/g, '').length < 2) return;
+      if (/^(हम्म+|hmm+|उम्म+|umm+|अच्छा|आ+|ah+|oh+)[\s.,!?।]*$/i.test(text)) return;
       const lc = TREAT_AS[rawLang] || rawLang;
       const r = { language_probability: prob };
       lastHeard.current = Date.now();
@@ -629,7 +633,7 @@ export default function App() {
 
   async function interpret(who, text, src, pl, withVoice) {
     const s = st.current;
-    const target = who === 'doctor' ? pl : s.docLang;
+    const target = who === 'doctor' ? pl : s.view === 'register' ? 'en-IN' : s.docLang;
     const other = who === 'doctor' ? 'patient' : 'doctor';
     if (who === 'doctor') docSpoke.current = src;
     const id = pushMsg({ who, src: short(src), text: { [short(src)]: text }, stage: 1 });
@@ -678,8 +682,17 @@ export default function App() {
     const f = extractRegistration(en);
     const cur = st.current.form;
     const next = { ...cur };
-    if (!cur.name && f.name) next.name = f.name;
-    if (!cur.age && f.age) next.age = f.age;
+    // Name from the Hindi itself ("मेरा नाम सुनीता देवी है"), then the English, then, after one retry, whatever she said.
+    const hiName = (raw || '').match(/(?:नाम|naam)\s+(?:है\s+)?([^\s,।0-9]+(?:\s+[^\s,।0-9]+)?)\s*(?:है|हैं|hai|,|।|$)/i);
+    const enName = (en || '').match(/\b(?:i am|i'm|myself|this is|my name is|name is|name's)\s+([A-Z][a-z]+(?:\s[A-Z][a-z]+)?)/i);
+    const ageAny = `${en} ${raw}`.match(/\b(\d{1,2})\s?(?:years?|yrs?|साल|वर्ष|saal)?\b/i);
+    if (!cur.name) {
+      const nm = f.name || (enName && enName[1]) || (hiName && hiName[1].replace(/\s*(?:मैं|main)$/i, ''));
+      if (nm) next.name = nm;
+      else if ((cur.nameTries || 0) >= 1) next.name = (raw || en).split(/[,।.]/)[0].trim().slice(0, 40);
+      else next.nameTries = (cur.nameTries || 0) + 1;
+    }
+    if (!cur.age && (f.age || (ageAny && +ageAny[1] > 0 && +ageAny[1] < 100 && !readPhone(raw, en)))) next.age = f.age || ageAny[1];
     if (!next.lang) next.lang = LANGS[pl].name;
     if (!(f.name || f.age) && cur.name && !cur.complaint) next.complaint = en;
     // Mobile number: asked after the problem. Two tries, then the visit carries on without it.
