@@ -12,7 +12,7 @@ export const VOICE_GENDER = { patient: 'female', doctor: 'female', app: 'male' }
 // Browser fallback: if the device has only one voice, pitch keeps the three apart.
 export const VOICE_TUNE = { patient: { pitch: 1.15, rate: 0.92 }, doctor: { pitch: 0.9, rate: 0.88 }, app: { pitch: 1.12, rate: 0.95 } };
 // Speaking pace for recorded and live Sarvam voices (1 = normal). A little slower is easier to follow.
-export const PACE = 0.9;
+export const PACE = 1.0;
 
 // Text as it should be spoken: no quote marks, no question marks,
 // no dashes or ellipses that a voice might read out.

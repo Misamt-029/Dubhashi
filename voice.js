@@ -25,7 +25,9 @@ import { speakable, lineId, VOICE_ROLES, VOICE_GENDER, VOICE_TUNE, PACE } from '
 let currentAudio = null;
 let paused = false;
 
+let speakGen = 0;
 export function stopSpeaking() {
+  speakGen += 1;
   try { window.speechSynthesis?.cancel(); } catch {}
   if (currentAudio) { const a = currentAudio; currentAudio = null; a.pause(); a.dispatchEvent(new Event('ended')); }
 }
@@ -130,12 +132,50 @@ export async function speakDemo(text, lang, voiceLang, role = 'app', { enabled =
 }
 
 // ---------- live voice: Sarvam, male speaker ----------
+// Live voice, made fast:
+// 1. Every spoken line is cached, so repeats and "Hear again" are instant.
+// 2. Long lines are split into sentences. All sentences are requested at once,
+//    and the first one starts playing as soon as it arrives.
+// 3. Dubhashi's fixed lines are fetched in advance with prefetchVoice().
+const ttsCache = new Map();
+function ttsFetch(text, lang, role = 'app') {
+  const k = `${role}|${lang}|${text}`;
+  if (!ttsCache.has(k)) {
+    const p = api('tts', { text: speakable(text), lang, speaker: VOICE_ROLES[role] || VOICE_ROLES.app, pace: PACE })
+      .then((r) => { if (!r.audio) throw new Error('no audio'); return `data:audio/wav;base64,${r.audio}`; });
+    p.catch(() => ttsCache.delete(k));
+    ttsCache.set(k, p);
+  }
+  return ttsCache.get(k);
+}
+const sentences = (t) => (t.match(/[^।.!?]+[।.!?]*/g) || [t]).map((x) => x.trim()).filter(Boolean);
+
+function chunkText(text) {
+  const chunks = [];
+  for (const x of sentences(text)) {
+    if (chunks.length && (chunks[chunks.length - 1].length < 40 || x.length < 12)) chunks[chunks.length - 1] += ` ${x}`;
+    else chunks.push(x);
+  }
+  return chunks.length ? chunks : [text];
+}
+
+export function prefetchVoice(lines) {
+  for (const [text, lang, role] of lines) {
+    if (text) for (const c of chunkText(text)) ttsFetch(c, lang, role).catch(() => {});
+  }
+}
+
 export async function speakLive(text, lang, voiceLang, role = 'app') {
+  const gen = speakGen;
   try {
-    const { audio } = await api('tts', { text: speakable(text), lang, speaker: VOICE_ROLES[role] || VOICE_ROLES.app, pace: PACE });
-    if (!audio) throw new Error('no audio');
-    await playUrl(`data:audio/wav;base64,${audio}`);
+    const urls = chunkText(text).map((c) => ttsFetch(c, lang, role));
+    for (const u of urls) {
+      const url = await u;
+      if (gen !== speakGen) return; // stopped, or moved to another screen
+      await playUrl(url);
+    }
   } catch {
+    if (gen !== speakGen) return;
     await speakBrowser(text, voiceLang, { gender: VOICE_GENDER[role] || VOICE_GENDER.app, tune: VOICE_TUNE[role] || VOICE_TUNE.app });
   }
 }
@@ -229,7 +269,7 @@ export async function createMic({ onLevel, onUtterance, onNoise }) {
         recN += 1;
         if (rms < threshold) {
           if (!quietSince) quietSince = now;
-          if (now - quietSince > 1100) { end(); loudSince = 0; }
+          if (now - quietSince > 800) { end(); loudSince = 0; }
         } else quietSince = 0;
         // 12 seconds of sound with no pause is not speech: it's a noisy room.
         // Drop it, raise the bar to the new background level, and warn.

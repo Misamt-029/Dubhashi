@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { LANGS, PATIENT_LANGS, TREAT_AS, short, tr, phrase, yesNo, fmt } from './i18n.js';
 import {
-  api, checkLive, createMic, speakDemo, speakLive, stopSpeaking, pauseSpeaking, resumeSpeaking, blobToBase64, loadDemoAudio,
+  api, checkLive, createMic, speakDemo, speakLive, prefetchVoice, stopSpeaking, pauseSpeaking, resumeSpeaking, blobToBase64, loadDemoAudio,
 } from './voice.js';
 import { createRunner, runJourney, kioskScene, deskScene, phoneScene, DEMO_SUMMARY, DEMO_NAMES } from './demo.js';
 import { extractPrescription, extractAllergy, extractRegistration, readbackEnglish, timesOfDay } from './extract.js';
@@ -403,9 +403,23 @@ export default function App() {
     setMicOn(true);
   };
 
+  // Fetch Dubhashi's fixed lines while the person is still getting ready,
+  // so they play the instant they're needed. Also wakes up the translate service.
+  const warmUp = (where) => {
+    const l = st.current.patLang || 'hi-IN';
+    const keys = where === 'kiosk' ? ['askName', 'askProblem', 'askPhone', 'phoneAgain', 'stillThere', 'tapYesNo']
+      : ['intro', 'confirmed', 'tapYesNo', 'repeat'];
+    prefetchVoice(keys.map((k) => [tr(k, l), l, 'app']));
+    const first = (carry.current?.form?.name || '').split(' ')[0];
+    if (where === 'desk' && first && l === 'hi-IN') prefetchVoice([[tr('intro', l).replace('नमस्ते!', `नमस्ते ${first} जी!`), l, 'app']]);
+    if (where === 'desk') prefetchVoice([[tr('startHeard', st.current.docLang), st.current.docLang, 'app']]);
+    api('translate', { text: 'Hello', source: 'en-IN', target: 'hi-IN' }).catch(() => {});
+  };
+
   const startLive = async (where) => {
     stopAll();
     resetAll();
+    warmUp(where);
     setMode('live'); st.current.mode = 'live';
     // The doctor's desk waits for the doctor to tap the button in the middle.
     if (where === 'desk') {
@@ -482,11 +496,14 @@ export default function App() {
     const s = st.current;
     setBusy(true);
     try {
+      setTurn({ from: 'app', to: 'doctor', phase: 'hearing' });
       const audio = await blobToBase64(blob);
       let r;
       try {
         r = await api('stt', { audio, mime: blob.type });
+        setTurn(null);
       } catch {
+        setTurn(null);
         setErr("Couldn't catch that. Please say it again, or type it below.");
         return;
       }
@@ -583,7 +600,13 @@ export default function App() {
     const id = pushMsg({ who, src: short(src), text: { [short(src)]: text }, stage: 1 });
     setOrb(who);
     setTurn({ from: who, to: other, phase: 'translating' });
-    const [out, en] = await Promise.all([tl(text, src, target), short(src) === 'en' ? text : tl(text, src, 'en-IN')]);
+    // Translate for the listener first and start loading the voice straight away;
+    // the English line for the doctor's notes comes in alongside.
+    const enP = short(src) === 'en' ? Promise.resolve(text) : tl(text, src, 'en-IN');
+    const out = await tl(text, src, target);
+    if (withVoice && !(who === 'patient' && s.view === 'register')) prefetchVoice([[out, target, 'app']]);
+    updateMsg(id, { stage: 2, text: { [short(target)]: out } });
+    const en = await enP;
     updateMsg(id, { stage: 2, text: { [short(target)]: out, en } });
 
     if (who === 'patient') {

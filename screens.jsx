@@ -521,7 +521,8 @@ function TurnLine({ s }) {
   else if (orb === 'warn') { text = 'Too noisy to hear clearly'; cls = 'warn'; }
   else if (turn) {
     cls = turn.from;
-    if (turn.from === 'app') text = turn.phase === 'checking' ? `Dubhashi is checking with ${nm(turn.to)}` : `Dubhashi is speaking to ${nm(turn.to)}`;
+    if (turn.phase === 'hearing') { text = 'Got it. Working out what was said…'; cls = 'app'; }
+    else if (turn.from === 'app') text = turn.phase === 'checking' ? `Dubhashi is checking with ${nm(turn.to)}` : `Dubhashi is speaking to ${nm(turn.to)}`;
     else if (turn.phase === 'speaking') text = `${nm(turn.from)} is speaking`;
     else if (turn.phase === 'translating') { text = `Dubhashi is translating for ${nm(turn.to)}`; cls = 'app'; }
     else { text = `Dubhashi is telling ${nm(turn.to)}`; cls = 'app'; }
