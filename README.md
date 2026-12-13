@@ -1,6 +1,6 @@
 # Dubhashi
 
-**Speak your language. Be understood.**
+**Speak your pain in your language. Go home sure of your medicine.**
 
 Dubhashi is a hands-free voice interpreter for doctors and patients who don't share a language. It's built for OP counters and clinics in Karnataka, where many patients are migrant workers from Bihar, Odisha, West Bengal and Assam, and most doctors speak Kannada.
 

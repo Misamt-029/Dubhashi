@@ -63,7 +63,7 @@ export function Home({ liveReady, docLang, setDocLang, go, theme, onTheme }) {
       <section className="hero">
         <div className="hero-orb"><Orb who={null} size={small ? 160 : 230} /></div>
         <Greeting />
-        <h1>Speak your language.<br /><span className="grad">Be understood.</span></h1>
+        <h1>Speak your pain in your language.<br /><span className="grad">Go home sure of your medicine.</span></h1>
         <p className="lede">A hands-free voice interpreter for hospitals in Karnataka, where many patients are migrant workers who don't speak Kannada.</p>
         <div className="cta">
           <button className="btn primary" onClick={() => go('journey')}><Play /> Watch Sunita's story</button>
@@ -260,6 +260,11 @@ function StaffBar({ title, s, p, onDemo, onLive, go }) {
       )}
       {!idle && s.mode === 'live' && (
         <>
+          {s.view === 'consult' && (
+            <button className="sb-btn" onClick={() => s.setOverride({ auto: 'doctor', doctor: 'patient', patient: 'auto' }[s.override] || 'auto')} title="If Dubhashi mixes up who is speaking, fix it here">
+              Speaker: {s.override === 'doctor' ? 'Doctor' : s.override === 'patient' ? 'Patient' : 'Auto'}
+            </button>
+          )}
           {(s.view === 'consult' || s.view === 'register') && (
             <button className="sb-btn" onClick={s.toggleMic}>{s.micOn ? <><Pause /> {s.busy ? 'Working…' : 'Pause mic'}</> : <><Mic /> Resume mic</>}</button>
           )}

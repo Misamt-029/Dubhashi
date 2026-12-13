@@ -222,7 +222,7 @@ export async function phoneScene(A) {
   A.narrate('Sunita scans the code with her own phone. Everything is in Hindi, and she can listen to it again at home.');
   await A.wait(1200);
   await A.playSummary();
-  A.narrate('Speak your language. Be understood.');
+  A.narrate('Speak your pain in your language. Go home sure of your medicine.');
   await A.wait(2500);
 }
 
